@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ฝากรูป ฝากวิดีโอ</title>
+<link href="https://fonts.googleapis.com/css2?family=Anuphan:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef1fb;--card:#fff;--ink:#171a3a;--blue:#2b3fe0;--sun:#ffd23f;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#11132b;--card:#1c1f42;--ink:#eef0ff;--blue:#8c9bff;color-scheme:dark}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Anuphan,sans-serif}
+main{max-width:1000px;margin:auto;padding:32px 16px}
+h1{font-size:clamp(2rem,6vw,3.5rem);line-height:1.25;margin:0 0 8px}
+#drop{display:block;margin:24px 0;padding:48px 16px;text-align:center;border:3px dashed var(--blue);border-radius:24px;background:var(--card);cursor:pointer}
+#drop.over,#drop:focus-within{background:var(--sun);color:#171a3a}
+#file{position:absolute;opacity:0;width:1px}
+#status{min-height:1.6em;font-weight:600}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:20px}
+figure{margin:0;background:var(--card);border-radius:14px;overflow:hidden}
+figure img,figure video{width:100%;aspect-ratio:4/3;object-fit:cover;display:block;background:#000}
+figcaption{padding:12px}figcaption p{margin:0 0 8px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+button{font:600 14px Anuphan,sans-serif;padding:6px 12px;margin:0 4px 4px 0;border:1.5px solid var(--blue);border-radius:8px;background:none;color:var(--ink);cursor:pointer}
+</style></head><body><main>
+<h1>ฝากรูปและวิดีโอ<br>แล้วเอาลิงก์ไปใช้ได้เลย</h1>
+<p>ไฟล์ที่อัปโหลดจะแสดงให้ทุกคนเห็น อย่าอัปโหลดข้อมูลส่วนตัว</p>
+<label id="drop"><input id="file" type="file" multiple accept="image/*,video/*"><b>ลากไฟล์มาวาง หรือกดเพื่อเลือกไฟล์</b></label>
+<div id="status" role="status"></div>
+<div id="grid"></div>
+</main><script>
+const $ = s => document.querySelector(s), say = t => $('#status').textContent = t;
+function el(tag, props) { return Object.assign(document.createElement(tag), props); }
+function card(f) {
+  const url = location.origin + f.url, video = f.type === 'video';
+  const fig = el('figure'), cap = el('figcaption');
+  const media = el(video ? 'video' : 'img', video ? { src: f.url, controls: true, preload: 'metadata' } : { src: f.url, alt: f.name, loading: 'lazy' });
+  const safe = f.name.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const btn = (label, fn) => cap.append(el('button', { textContent: label, onclick: fn }));
+  const copy = t => navigator.clipboard.writeText(t).then(() => say('คัดลอกแล้ว'), () => prompt('คัดลอกข้อความนี้', t));
+  cap.append(el('p', { textContent: f.name }));
+  btn('คัดลอกลิงก์', () => copy(url));
+  btn('คัดลอกโค้ด HTML', () => copy(video ? `<video src="${url}" controls></video>` : `<img src="${url}" alt="${safe}">`));
+  btn('ลบ', async () => {
+    const key = prompt('รหัสผู้ดูแล'); if (!key) return;
+    const r = await fetch('/api/files/' + f.id, { method: 'DELETE', headers: { 'x-admin-key': key } });
+    if (r.ok) { fig.remove(); say('ลบแล้ว'); } else say((await r.json()).error);
+  });
+  fig.append(media, cap); return fig;
+}
+async function send(files) {
+  const errors = [];
+  for (const file of files) {
+    say('กำลังอัปโหลด ' + file.name);
+    const body = new FormData(); body.append('file', file);
+    try {
+      const r = await fetch('/api/upload', { method: 'POST', body }), j = await r.json();
+      if (r.ok) $('#grid').prepend(card(j)); else errors.push(`${file.name}: ${j.error}`);
+    } catch { errors.push(`${file.name}: เชื่อมต่อไม่ได้ ลองอีกครั้ง`); }
+  }
+  say(errors.join(' / ') || 'อัปโหลดเสร็จแล้ว');
+}
+$('#file').onchange = e => { send([...e.target.files]); e.target.value = ''; };
+const drop = $('#drop');
+drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
+drop.ondragleave = () => drop.classList.remove('over');
+drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); send([...e.dataTransfer.files]); };
+fetch('/api/files').then(r => r.json()).then(a => $('#grid').append(...a.map(card))).catch(() => say('โหลดรายการไฟล์ไม่ได้'));
+</script></body></html>
